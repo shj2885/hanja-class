@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>상담 문의함</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#FDF8F3;color:#262626;font:400 1.0625rem/1.6 "Malgun Gothic",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{width:min(100% - 2rem,42rem);margin:auto;padding:2rem 0 4rem}
+h1{font-size:1.4rem;margin:0}h2{font-size:1.2rem;margin:0}p{margin:0}
+button,input{font:inherit;min-height:3rem;border-radius:4px}
+button{border:1px solid #8F8781;background:#fff;color:inherit;padding:.4rem .9rem;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #B5527A;outline-offset:2px}
+#login{display:grid;gap:.75rem;margin-top:18vh}
+#login input{border:1px solid #8F8781;padding:.5rem 1rem;width:100%}
+.main{background:#262626;color:#fff;border-color:#262626;font-weight:700}
+.err{color:#A32614;font-weight:700;min-height:1.6em}
+header{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+header div{display:flex;gap:.5rem}
+.count{margin:1.5rem 0;font-size:1.1rem}.count b{font-size:3rem;line-height:1.2;margin-right:.2em}
+#list{display:grid;gap:1rem}
+article{background:#fff;border:1px solid #D8CFC7;border-radius:4px;padding:1.1rem}
+article.new{border:2px solid #262626}
+time{color:#5E5853}
+.copy{display:block;width:100%;text-align:left;margin:.75rem 0;font-weight:700;overflow-wrap:anywhere}
+.status{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-top:1rem}
+.status [aria-pressed=true]{background:#262626;color:#fff;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+  <form id="login">
+    <h1>상담 문의함</h1>
+    <label for="pw">관리자 비밀번호</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <button class="main">문의 보기</button>
+    <p class="err" id="loginErr" role="alert"></p>
+  </form>
+  <div id="board" hidden>
+    <header><h1>상담 문의함</h1><div><button id="reload">새로고침</button><button id="out">나가기</button></div></header>
+    <p class="count"><b id="count">0</b>새 문의</p>
+    <p class="err" id="err" role="status"></p>
+    <div id="list"></div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const KEY = 'admin-pw';
+const el = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
+async function api(method, body) {
+  const r = await fetch('/api/admin', { method, headers: { 'Content-Type': 'application/json', 'x-admin-password': sessionStorage.getItem(KEY) || '' }, body: body && JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error || '불러오지 못했어요.'), { status: r.status });
+  return data;
+}
+function showLogin(msg) {
+  sessionStorage.removeItem(KEY);
+  $('list').replaceChildren(); $('board').hidden = true; $('login').hidden = false;
+  $('pw').value = ''; $('loginErr').textContent = msg || ''; $('pw').focus();
+}
+function problem(e) {
+  if (e.status === 401 || $('board').hidden) showLogin(e.message); else $('err').textContent = e.message;
+}
+async function load() {
+  try {
+    const { rows } = await api('GET');
+    $('login').hidden = true; $('board').hidden = false; $('err').textContent = '';
+    $('count').textContent = rows.filter((r) => r.status === '새 문의').length;
+    $('list').replaceChildren(...(rows.length ? rows.map(card) : [el('p', '아직 들어온 문의가 없어요. 새 문의가 오면 여기에 보여요.')]));
+  } catch (e) { problem(e); }
+}
+function card(r) {
+  const a = el('article', '', r.status === '새 문의' ? 'new' : '');
+  const copy = el('button', r.contact, 'copy');
+  copy.setAttribute('aria-label', `연락처 ${r.contact} 복사`);
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(r.contact); copy.textContent = '복사했어요'; setTimeout(() => { copy.textContent = r.contact; }, 1200); }
+    catch { getSelection().selectAllChildren(copy); }
+  };
+  const bar = el('div', '', 'status');
+  for (const s of ['새 문의', '연락함', '완료']) {
+    const b = el('button', s);
+    b.setAttribute('aria-pressed', String(s === r.status));
+    b.onclick = async () => { try { await api('PATCH', { id: r.id, status: s }); await load(); } catch (e) { problem(e); } };
+    bar.append(b);
+  }
+  a.append(el('time', new Date(r.created_at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })), el('h2', r.name), copy, el('p', `한자 수준: ${r.level}`), bar);
+  return a;
+}
+$('login').onsubmit = (e) => { e.preventDefault(); sessionStorage.setItem(KEY, /^[\x20-\x7e]+$/.test($('pw').value) ? $('pw').value : ''); load(); };
+$('reload').onclick = load;
+$('out').onclick = () => showLogin();
+if (sessionStorage.getItem(KEY)) load(); else $('pw').focus();
+</script>
+</body>
+</html>
